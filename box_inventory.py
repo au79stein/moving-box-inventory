@@ -72,6 +72,116 @@ class BoxInventory:
             self.conn.rollback()
             return False
     
+    def update_description(self, box_number: int, new_description: str) -> bool:
+        """Update the description of an existing box."""
+        cursor = self.conn.cursor()
+        
+        try:
+            cursor.execute("SELECT box_number FROM boxes WHERE box_number = ?", (box_number,))
+            if not cursor.fetchone():
+                print(f"Error: Box #{box_number} not found!")
+                return False
+            
+            cursor.execute('''
+                UPDATE boxes SET description = ? WHERE box_number = ?
+            ''', (new_description, box_number))
+            
+            self.conn.commit()
+            print(f"✓ Description updated for Box #{box_number}")
+            return True
+            
+        except sqlite3.Error as e:
+            print(f"Database error: {e}")
+            self.conn.rollback()
+            return False
+    
+    def add_items_to_box(self, box_number: int, items: List[str]) -> bool:
+        """Add additional items to an existing box."""
+        cursor = self.conn.cursor()
+        
+        try:
+            cursor.execute("SELECT box_number FROM boxes WHERE box_number = ?", (box_number,))
+            if not cursor.fetchone():
+                print(f"Error: Box #{box_number} not found!")
+                return False
+            
+            added_count = 0
+            for item in items:
+                if item.strip():
+                    cursor.execute('''
+                        INSERT INTO box_items (box_number, item_name)
+                        VALUES (?, ?)
+                    ''', (box_number, item.strip()))
+                    added_count += 1
+            
+            self.conn.commit()
+            print(f"✓ Added {added_count} item(s) to Box #{box_number}")
+            return True
+            
+        except sqlite3.Error as e:
+            print(f"Database error: {e}")
+            self.conn.rollback()
+            return False
+    
+    def remove_item_from_box(self, box_number: int, item_id: int) -> bool:
+        """Remove a specific item from a box."""
+        cursor = self.conn.cursor()
+        
+        try:
+            cursor.execute('''
+                DELETE FROM box_items 
+                WHERE item_id = ? AND box_number = ?
+            ''', (item_id, box_number))
+            
+            if cursor.rowcount == 0:
+                print(f"Error: Item not found in Box #{box_number}")
+                return False
+            
+            self.conn.commit()
+            print(f"✓ Item removed from Box #{box_number}")
+            return True
+            
+        except sqlite3.Error as e:
+            print(f"Database error: {e}")
+            self.conn.rollback()
+            return False
+    
+    def renumber_box(self, old_number: int, new_number: int) -> bool:
+        """Change the number of an existing box."""
+        cursor = self.conn.cursor()
+        
+        try:
+            # Check if old box exists
+            cursor.execute("SELECT box_number FROM boxes WHERE box_number = ?", (old_number,))
+            if not cursor.fetchone():
+                print(f"Error: Box #{old_number} not found!")
+                return False
+            
+            # Check if new number is already taken
+            cursor.execute("SELECT box_number FROM boxes WHERE box_number = ?", (new_number,))
+            if cursor.fetchone():
+                print(f"Error: Box #{new_number} already exists!")
+                return False
+            
+            # Update box number in boxes table
+            cursor.execute('''
+                UPDATE boxes SET box_number = ? WHERE box_number = ?
+            ''', (new_number, old_number))
+            
+            # Update box number in box_items table
+            cursor.execute('''
+                UPDATE box_items SET box_number = ? WHERE box_number = ?
+            ''', (new_number, old_number))
+            
+            self.conn.commit()
+            print(f"✓ Box #{old_number} renumbered to #{new_number}")
+            return True
+            
+        except sqlite3.Error as e:
+            print(f"Database error: {e}")
+            self.conn.rollback()
+            return False
+    
     def view_box(self, box_number: int):
         """Display details of a specific box."""
         cursor = self.conn.cursor()
@@ -87,9 +197,9 @@ class BoxInventory:
             print(f"Box #{box_number} not found.")
             return
         
-        # Get items
+        # Get items with their IDs
         cursor.execute('''
-            SELECT item_name FROM box_items WHERE box_number = ?
+            SELECT item_id, item_name FROM box_items WHERE box_number = ?
         ''', (box_number,))
         items = cursor.fetchall()
         
@@ -101,8 +211,11 @@ class BoxInventory:
         print(f"Description: {box[2]}")
         print(f"Date Packed: {box[3][:10]}")
         print(f"\nContents:")
-        for idx, item in enumerate(items, 1):
-            print(f"  {idx}. {item[0]}")
+        if items:
+            for item in items:
+                print(f"  [{item[0]}] {item[1]}")
+        else:
+            print("  (no items)")
         print(f"{'='*50}\n")
     
     def list_all_boxes(self):
@@ -148,6 +261,29 @@ class BoxInventory:
             print(f"{result[0]:<8} {result[1]:<20} {result[2]}")
         print()
     
+    def list_boxes_by_room(self, room_search: str):
+        """List all boxes for a specific room (supports partial matching)."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT box_number, room, description
+            FROM boxes
+            WHERE room LIKE ?
+            ORDER BY box_number
+        ''', (f'%{room_search}%',))
+        
+        results = cursor.fetchall()
+        if not results:
+            print(f"No boxes found for room matching '{room_search}'")
+            return
+        
+        print(f"\nBoxes for room matching '{room_search}':")
+        print(f"{'Box #':<8} {'Room':<20} {'Description'}")
+        print("-" * 60)
+        for result in results:
+            desc = result[2][:30] + "..." if len(result[2]) > 30 else result[2]
+            print(f"{result[0]:<8} {result[1]:<20} {desc}")
+        print()
+    
     def close(self):
         """Close the database connection."""
         self.conn.close()
@@ -165,11 +301,16 @@ def main():
         print("\nMenu:")
         print("1. Add a new box")
         print("2. View box details")
-        print("3. List all boxes")
-        print("4. Search for items")
-        print("5. Exit")
+        print("3. Edit box description")
+        print("4. Add items to box")
+        print("5. Remove item from box")
+        print("6. Renumber a box")
+        print("7. List all boxes")
+        print("8. List boxes by room")
+        print("9. Search for items")
+        print("10. Exit")
         
-        choice = input("\nEnter your choice (1-5): ").strip()
+        choice = input("\nEnter your choice (1-10): ").strip()
         
         if choice == '1':
             # Add new box
@@ -203,23 +344,76 @@ def main():
                 print("Invalid box number.")
         
         elif choice == '3':
+            # Edit description
+            try:
+                box_num = int(input("\nEnter box number: "))
+                new_desc = input("New description: ").strip()
+                inventory.update_description(box_num, new_desc)
+            except ValueError:
+                print("Invalid box number.")
+        
+        elif choice == '4':
+            # Add items to existing box
+            try:
+                box_num = int(input("\nEnter box number: "))
+                print("\nEnter items to add (one per line, empty line to finish):")
+                items = []
+                while True:
+                    item = input("  - ").strip()
+                    if not item:
+                        break
+                    items.append(item)
+                
+                if items:
+                    inventory.add_items_to_box(box_num, items)
+                else:
+                    print("No items entered.")
+            except ValueError:
+                print("Invalid box number.")
+        
+        elif choice == '5':
+            # Remove item from box
+            try:
+                box_num = int(input("\nEnter box number: "))
+                inventory.view_box(box_num)
+                item_id = int(input("Enter item ID to remove (number in brackets): "))
+                inventory.remove_item_from_box(box_num, item_id)
+            except ValueError:
+                print("Invalid input.")
+        
+        elif choice == '6':
+            # Renumber box
+            try:
+                old_num = int(input("\nEnter current box number: "))
+                new_num = int(input("Enter new box number: "))
+                inventory.renumber_box(old_num, new_num)
+            except ValueError:
+                print("Invalid box number.")
+        
+        elif choice == '7':
             # List all boxes
             inventory.list_all_boxes()
         
-        elif choice == '4':
+        elif choice == '8':
+            # List boxes by room
+            room_search = input("\nSearch for room (partial match, e.g., 'bedroom'): ").strip()
+            if room_search:
+                inventory.list_boxes_by_room(room_search)
+        
+        elif choice == '9':
             # Search
             search_term = input("\nSearch for item: ").strip()
             if search_term:
                 inventory.search_items(search_term)
         
-        elif choice == '5':
+        elif choice == '10':
             # Exit
             print("\nClosing inventory system. Good luck with your move!")
             inventory.close()
             break
         
         else:
-            print("Invalid choice. Please enter 1-5.")
+            print("Invalid choice. Please enter 1-10.")
 
 
 if __name__ == "__main__":

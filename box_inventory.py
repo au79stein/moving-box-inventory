@@ -21,6 +21,8 @@ class BoxInventory:
                 box_number INTEGER PRIMARY KEY,
                 room TEXT NOT NULL,
                 description TEXT,
+                box_type TEXT,
+                box_size TEXT,
                 date_packed TEXT NOT NULL
             )
         ''')
@@ -37,7 +39,8 @@ class BoxInventory:
         
         self.conn.commit()
     
-    def add_box(self, box_number: int, room: str, description: str, items: List[str]) -> bool:
+    def add_box(self, box_number: int, room: str, description: str, items: List[str], 
+                box_type: str = None, box_size: str = None) -> bool:
         """Add a new box with its contents to the inventory."""
         cursor = self.conn.cursor()
         
@@ -51,9 +54,9 @@ class BoxInventory:
             # Insert box
             date_packed = datetime.now().isoformat()
             cursor.execute('''
-                INSERT INTO boxes (box_number, room, description, date_packed)
-                VALUES (?, ?, ?, ?)
-            ''', (box_number, room, description, date_packed))
+                INSERT INTO boxes (box_number, room, description, box_type, box_size, date_packed)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ''', (box_number, room, description, box_type, box_size, date_packed))
             
             # Insert items
             for item in items:
@@ -88,6 +91,35 @@ class BoxInventory:
             
             self.conn.commit()
             print(f"✓ Description updated for Box #{box_number}")
+            return True
+            
+        except sqlite3.Error as e:
+            print(f"Database error: {e}")
+            self.conn.rollback()
+            return False
+    
+    def update_box_type_size(self, box_number: int, box_type: str = None, box_size: str = None) -> bool:
+        """Update the type and/or size of an existing box."""
+        cursor = self.conn.cursor()
+        
+        try:
+            cursor.execute("SELECT box_number FROM boxes WHERE box_number = ?", (box_number,))
+            if not cursor.fetchone():
+                print(f"Error: Box #{box_number} not found!")
+                return False
+            
+            if box_type is not None:
+                cursor.execute('''
+                    UPDATE boxes SET box_type = ? WHERE box_number = ?
+                ''', (box_type, box_number))
+            
+            if box_size is not None:
+                cursor.execute('''
+                    UPDATE boxes SET box_size = ? WHERE box_number = ?
+                ''', (box_size, box_number))
+            
+            self.conn.commit()
+            print(f"✓ Box type/size updated for Box #{box_number}")
             return True
             
         except sqlite3.Error as e:
@@ -188,7 +220,7 @@ class BoxInventory:
         
         # Get box details
         cursor.execute('''
-            SELECT box_number, room, description, date_packed
+            SELECT box_number, room, description, box_type, box_size, date_packed
             FROM boxes WHERE box_number = ?
         ''', (box_number,))
         
@@ -209,7 +241,11 @@ class BoxInventory:
         print(f"{'='*50}")
         print(f"Room: {box[1]}")
         print(f"Description: {box[2]}")
-        print(f"Date Packed: {box[3][:10]}")
+        if box[3]:
+            print(f"Type: {box[3]}")
+        if box[4]:
+            print(f"Size: {box[4]}")
+        print(f"Date Packed: {box[5][:10]}")
         print(f"\nContents:")
         if items:
             for item in items:
@@ -302,15 +338,16 @@ def main():
         print("1. Add a new box")
         print("2. View box details")
         print("3. Edit box description")
-        print("4. Add items to box")
-        print("5. Remove item from box")
-        print("6. Renumber a box")
-        print("7. List all boxes")
-        print("8. List boxes by room")
-        print("9. Search for items")
-        print("10. Exit")
+        print("4. Edit box type/size")
+        print("5. Add items to box")
+        print("6. Remove item from box")
+        print("7. Renumber a box")
+        print("8. List all boxes")
+        print("9. List boxes by room")
+        print("10. Search for items")
+        print("99. Exit")
         
-        choice = input("\nEnter your choice (1-10): ").strip()
+        choice = input("\nEnter your choice: ").strip()
         
         if choice == '1':
             # Add new box
@@ -318,6 +355,13 @@ def main():
                 box_num = int(input("\nBox number: "))
                 room = input("Room (e.g., Kitchen, Bedroom): ").strip()
                 description = input("Description: ").strip()
+                
+                # Optional box type and size
+                box_type = input("Box type (e.g., U-Haul Medium, Home Depot Large) [optional]: ").strip()
+                box_type = box_type if box_type else None
+                
+                box_size = input("Box size (e.g., Small, Medium, Large) [optional]: ").strip()
+                box_size = box_size if box_size else None
                 
                 print("\nEnter items (one per line, empty line to finish):")
                 items = []
@@ -328,7 +372,7 @@ def main():
                     items.append(item)
                 
                 if items:
-                    inventory.add_box(box_num, room, description, items)
+                    inventory.add_box(box_num, room, description, items, box_type, box_size)
                 else:
                     print("No items entered. Box not added.")
                     
@@ -353,6 +397,22 @@ def main():
                 print("Invalid box number.")
         
         elif choice == '4':
+            # Edit box type/size
+            try:
+                box_num = int(input("\nEnter box number: "))
+                box_type = input("New box type (leave empty to skip): ").strip()
+                box_type = box_type if box_type else None
+                box_size = input("New box size (leave empty to skip): ").strip()
+                box_size = box_size if box_size else None
+                
+                if box_type or box_size:
+                    inventory.update_box_type_size(box_num, box_type, box_size)
+                else:
+                    print("No changes made.")
+            except ValueError:
+                print("Invalid box number.")
+        
+        elif choice == '5':
             # Add items to existing box
             try:
                 box_num = int(input("\nEnter box number: "))
@@ -371,7 +431,7 @@ def main():
             except ValueError:
                 print("Invalid box number.")
         
-        elif choice == '5':
+        elif choice == '6':
             # Remove item from box
             try:
                 box_num = int(input("\nEnter box number: "))
@@ -381,7 +441,7 @@ def main():
             except ValueError:
                 print("Invalid input.")
         
-        elif choice == '6':
+        elif choice == '7':
             # Renumber box
             try:
                 old_num = int(input("\nEnter current box number: "))
@@ -390,30 +450,30 @@ def main():
             except ValueError:
                 print("Invalid box number.")
         
-        elif choice == '7':
+        elif choice == '8':
             # List all boxes
             inventory.list_all_boxes()
         
-        elif choice == '8':
+        elif choice == '9':
             # List boxes by room
             room_search = input("\nSearch for room (partial match, e.g., 'bedroom'): ").strip()
             if room_search:
                 inventory.list_boxes_by_room(room_search)
         
-        elif choice == '9':
+        elif choice == '10':
             # Search
             search_term = input("\nSearch for item: ").strip()
             if search_term:
                 inventory.search_items(search_term)
         
-        elif choice == '10':
+        elif choice == '99':
             # Exit
             print("\nClosing inventory system. Good luck with your move!")
             inventory.close()
             break
         
         else:
-            print("Invalid choice. Please enter 1-10.")
+            print("Invalid choice. Please select a valid menu option.")
 
 
 if __name__ == "__main__":

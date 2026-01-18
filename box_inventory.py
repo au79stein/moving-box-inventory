@@ -320,6 +320,61 @@ class BoxInventory:
             print(f"{result[0]:<8} {result[1]:<20} {desc}")
         print()
     
+    def search_by_type_or_size(self, box_type: str = None, box_size: str = None):
+        """Search for boxes by type and/or size (supports partial matching)."""
+        cursor = self.conn.cursor()
+        
+        conditions = []
+        params = []
+        
+        if box_type:
+            conditions.append("box_type LIKE ?")
+            params.append(f'%{box_type}%')
+        
+        if box_size:
+            conditions.append("box_size LIKE ?")
+            params.append(f'%{box_size}%')
+        
+        if not conditions:
+            print("Please specify at least box type or size to search.")
+            return
+        
+        where_clause = " AND ".join(conditions)
+        query = f'''
+            SELECT box_number, room, box_type, box_size, description
+            FROM boxes
+            WHERE {where_clause}
+            ORDER BY box_number
+        '''
+        
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        
+        if not results:
+            search_terms = []
+            if box_type:
+                search_terms.append(f"type '{box_type}'")
+            if box_size:
+                search_terms.append(f"size '{box_size}'")
+            print(f"No boxes found matching {' and '.join(search_terms)}")
+            return
+        
+        search_desc = []
+        if box_type:
+            search_desc.append(f"type '{box_type}'")
+        if box_size:
+            search_desc.append(f"size '{box_size}'")
+        
+        print(f"\nBoxes matching {' and '.join(search_desc)}:")
+        print(f"{'Box #':<8} {'Room':<15} {'Type':<20} {'Size':<10} {'Description'}")
+        print("-" * 80)
+        for result in results:
+            desc = result[4][:20] + "..." if len(result[4]) > 20 else result[4]
+            box_type_display = result[2] if result[2] else "(none)"
+            box_size_display = result[3] if result[3] else "(none)"
+            print(f"{result[0]:<8} {result[1]:<15} {box_type_display:<20} {box_size_display:<10} {desc}")
+        print()
+    
     def close(self):
         """Close the database connection."""
         self.conn.close()
@@ -334,18 +389,30 @@ def main():
     print("="*50)
     
     while True:
-        print("\nMenu:")
-        print("1. Add a new box")
-        print("2. View box details")
-        print("3. Edit box description")
-        print("4. Edit box type/size")
-        print("5. Add items to box")
-        print("6. Remove item from box")
-        print("7. Renumber a box")
-        print("8. List all boxes")
-        print("9. List boxes by room")
-        print("10. Search for items")
-        print("99. Exit")
+        print("\n" + "="*50)
+        print("Menu:")
+        print("="*50)
+        print("BOX MANAGEMENT")
+        print("  1. Add a new box")
+        print("  2. View box details")
+        print("  3. Edit box description")
+        print("  4. Edit box type/size")
+        print()
+        print("ITEM MANAGEMENT")
+        print("  5. Add items to box")
+        print("  6. Remove item from box")
+        print()
+        print("BOX OPERATIONS")
+        print("  7. Renumber a box")
+        print()
+        print("SEARCH & LISTS")
+        print("  10. List all boxes")
+        print("  11. List boxes by room")
+        print("  12. Search for items")
+        print("  13. Search by box type/size")
+        print()
+        print("  99. Exit")
+        print("="*50)
         
         choice = input("\nEnter your choice: ").strip()
         
@@ -450,21 +517,33 @@ def main():
             except ValueError:
                 print("Invalid box number.")
         
-        elif choice == '8':
+        elif choice == '10':
             # List all boxes
             inventory.list_all_boxes()
         
-        elif choice == '9':
+        elif choice == '11':
             # List boxes by room
             room_search = input("\nSearch for room (partial match, e.g., 'bedroom'): ").strip()
             if room_search:
                 inventory.list_boxes_by_room(room_search)
         
-        elif choice == '10':
-            # Search
+        elif choice == '12':
+            # Search for items
             search_term = input("\nSearch for item: ").strip()
             if search_term:
                 inventory.search_items(search_term)
+        
+        elif choice == '13':
+            # Search by box type/size
+            box_type = input("\nSearch by box type (leave empty to skip): ").strip()
+            box_type = box_type if box_type else None
+            box_size = input("Search by box size (leave empty to skip): ").strip()
+            box_size = box_size if box_size else None
+            
+            if box_type or box_size:
+                inventory.search_by_type_or_size(box_type, box_size)
+            else:
+                print("No search criteria provided.")
         
         elif choice == '99':
             # Exit

@@ -37,6 +37,19 @@ class BoxInventory:
             )
         ''')
         
+        # Migration: Add box_type and box_size columns if they don't exist
+        # Check if box_type column exists
+        cursor.execute("PRAGMA table_info(boxes)")
+        columns = [column[1] for column in cursor.fetchall()]
+        
+        if 'box_type' not in columns:
+            print("Migrating database: Adding box_type column...")
+            cursor.execute("ALTER TABLE boxes ADD COLUMN box_type TEXT")
+        
+        if 'box_size' not in columns:
+            print("Migrating database: Adding box_size column...")
+            cursor.execute("ALTER TABLE boxes ADD COLUMN box_size TEXT")
+        
         self.conn.commit()
     
     def add_box(self, box_number: int, room: str, description: str, items: List[str], 
@@ -557,3 +570,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

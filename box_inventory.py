@@ -268,24 +268,105 @@ class BoxInventory:
         print(f"{'='*50}\n")
     
     def list_all_boxes(self):
-        """List all boxes in the inventory."""
+        """List all boxes in the inventory with count."""
         cursor = self.conn.cursor()
         cursor.execute('''
-            SELECT box_number, room, description FROM boxes
+            SELECT box_number, room, description, box_type, box_size FROM boxes
             ORDER BY box_number
         ''')
         boxes = cursor.fetchall()
         
         if not boxes:
-            print("No boxes in inventory yet.")
+            print("\nNo boxes in inventory yet.")
             return
         
-        print(f"\n{'Box #':<8} {'Room':<20} {'Description'}")
-        print("-" * 60)
+        print(f"\n{'Box #':<8} {'Room':<15} {'Type':<20} {'Size':<10} {'Description'}")
+        print("-" * 80)
         for box in boxes:
-            desc = box[2][:30] + "..." if len(box[2]) > 30 else box[2]
-            print(f"{box[0]:<8} {box[1]:<20} {desc}")
-        print()
+            desc = box[2][:20] + "..." if len(box[2]) > 20 else box[2]
+            box_type_display = box[3] if box[3] else "-"
+            box_size_display = box[4] if box[4] else "-"
+            print(f"{box[0]:<8} {box[1]:<15} {box_type_display:<20} {box_size_display:<10} {desc}")
+        
+        print("-" * 80)
+        print(f"Total boxes: {len(boxes)}\n")
+    
+    def generate_full_inventory(self):
+        """Generate a complete inventory/manifest of all boxes and contents."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT box_number, room, description, box_type, box_size, date_packed
+            FROM boxes
+            ORDER BY box_number
+        ''')
+        boxes = cursor.fetchall()
+        
+        if not boxes:
+            print("\nNo boxes in inventory yet.")
+            return
+        
+        print("\n" + "="*80)
+        print("COMPLETE INVENTORY MANIFEST")
+        print("="*80)
+        print(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print(f"Total Boxes: {len(boxes)}")
+        print("="*80)
+        
+        for box in boxes:
+            # Get items for this box
+            cursor.execute('''
+                SELECT item_name FROM box_items WHERE box_number = ?
+                ORDER BY item_id
+            ''', (box[0],))
+            items = cursor.fetchall()
+            
+            print(f"\nBOX #{box[0]}")
+            print(f"  Room: {box[1]}")
+            if box[3]:
+                print(f"  Type: {box[3]}")
+            if box[4]:
+                print(f"  Size: {box[4]}")
+            print(f"  Description: {box[2]}")
+            print(f"  Date Packed: {box[5][:10]}")
+            print(f"  Contents ({len(items)} items):")
+            if items:
+                for idx, item in enumerate(items, 1):
+                    print(f"    {idx}. {item[0]}")
+            else:
+                print("    (no items listed)")
+            print("-" * 80)
+        
+        print(f"\nEnd of Inventory - Total Boxes: {len(boxes)}\n")
+    
+    def generate_summary_by_room(self):
+        """Generate a summary report grouped by room."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT room, COUNT(*) as box_count
+            FROM boxes
+            GROUP BY room
+            ORDER BY room
+        ''')
+        room_summary = cursor.fetchall()
+        
+        if not room_summary:
+            print("\nNo boxes in inventory yet.")
+            return
+        
+        print("\n" + "="*60)
+        print("BOXES BY ROOM SUMMARY")
+        print("="*60)
+        
+        total_boxes = 0
+        print(f"{'Room':<30} {'Box Count':<10}")
+        print("-" * 60)
+        for room, count in room_summary:
+            print(f"{room:<30} {count:<10}")
+            total_boxes += count
+        
+        print("-" * 60)
+        print(f"{'TOTAL':<30} {total_boxes:<10}")
+        print("="*60 + "\n")
     
     def search_items(self, search_term: str):
         """Search for boxes containing a specific item."""
@@ -424,6 +505,10 @@ def main():
         print("  12. Search for items")
         print("  13. Search by box type/size")
         print()
+        print("REPORTS")
+        print("  20. Full inventory manifest")
+        print("  21. Summary by room")
+        print()
         print("  99. Exit")
         print("="*50)
         
@@ -558,6 +643,14 @@ def main():
             else:
                 print("No search criteria provided.")
         
+        elif choice == '20':
+            # Full inventory manifest
+            inventory.generate_full_inventory()
+        
+        elif choice == '21':
+            # Summary by room
+            inventory.generate_summary_by_room()
+        
         elif choice == '99':
             # Exit
             print("\nClosing inventory system. Good luck with your move!")
@@ -570,4 +663,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
